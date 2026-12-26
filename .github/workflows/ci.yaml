@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck
+        run: shellcheck storagebox/run.sh tests/integration.sh
+      - name: hadolint
+        run: |
+          for file in storagebox/Dockerfile tests/server.Dockerfile; do
+            docker run --rm -i hadolint/hadolint@sha256:fcfb13bca1f605f3eb57d6afe57feb3451d1d4cbdfee1d3bdeeb3e7275b0f569 <"$file"
+          done
+      - name: add-on linter
+        uses: frenck/action-addon-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
+        with:
+          path: ./storagebox
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    name: build and integration test (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Kernel cifs module and mount.cifs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cifs-utils
+          sudo modprobe cifs || sudo apt-get install -y "linux-modules-extra-$(uname -r)"
+      - name: Integration test
+        run: sudo tests/integration.sh

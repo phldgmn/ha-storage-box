@@ -1,0 +1,28 @@
+name: Hetzner Storage Box
+version: "0.1.0"
+slug: storagebox
+description: Encrypted (SMB 3.1.1) Storage Box as local network storage, without local copies
+url: https://github.com/phldgmn/ha-storage-box
+image: ghcr.io/phldgmn/ha-storage-box
+stage: experimental
+arch:
+  - aarch64
+  - amd64
+startup: services
+# Samba binds 127.0.0.2 only; the host network is needed so the Supervisor mount can reach it.
+host_network: true
+tmpfs: true
+timeout: 30
+privileged:
+  - SYS_ADMIN
+  - DAC_READ_SEARCH
+options:
+  username: null
+  password: null
+  smb_password: null
+schema:
+  username: match(^[A-Za-z0-9][A-Za-z0-9._-]*$)
+  password: password
+  smb_password: password(8,)
+  server: match(^[A-Za-z0-9][A-Za-z0-9.-]*$)?
+  share: match(^[A-Za-z0-9][A-Za-z0-9._-]*$)?

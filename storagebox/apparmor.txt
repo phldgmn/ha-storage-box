@@ -1,0 +1,54 @@
+#include <tunables/global>
+
+profile storagebox flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+
+  capability sys_admin,
+  capability dac_read_search,
+  capability dac_override,
+  capability chown,
+  capability fowner,
+  capability fsetid,
+  capability setuid,
+  capability setgid,
+  capability kill,
+  capability net_bind_service,
+
+  network inet stream,
+  network inet dgram,
+  network inet6 stream,
+  network inet6 dgram,
+  network netlink raw,
+  network netlink dgram,
+  network unix,
+
+  signal,
+  unix,
+
+  mount fstype=cifs -> /mnt/box/,
+  umount /mnt/box/,
+
+  # Code: read and execute only.
+  /bin/** rix,
+  /sbin/** rix,
+  /usr/bin/** rix,
+  /usr/sbin/** rix,
+  /usr/libexec/** rix,
+  /usr/local/bin/** rix,
+  /lib/** mr,
+  /usr/lib/** mr,
+  /usr/share/** r,
+  /etc/** r,
+  /data/** r,
+  /proc/** r,
+  /sys/** r,
+
+  # Writable: RAM (tmpfs, devices) and the remote mount. Nothing else on disk.
+  /tmp/** rwkml,
+  /dev/** rw,
+  /run/** rwk,
+  / r,
+  /mnt/ r,
+  /mnt/box/ r,
+  /mnt/box/** rwkl,
+}

@@ -1,0 +1,18 @@
+configuration:
+  username:
+    name: Storage Box user name
+    description: Sub-account (uXXXXX-subN, recommended) or main account (uXXXXX).
+  password:
+    name: Storage Box password
+    description: Password of that account. Control characters are not allowed.
+  smb_password:
+    name: Local share password
+    description: >-
+      New password (8 characters or more) that you also enter in Home Assistant network
+      storage. User name is "homeassistant".
+  server:
+    name: Server (optional)
+    description: Defaults to <user name>.your-storagebox.de.
+  share:
+    name: Share (optional)
+    description: Defaults to the user name for a sub-account, otherwise "backup".
