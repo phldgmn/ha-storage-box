@@ -114,6 +114,7 @@ host_mount || fail "host mount failed"
 echo hello >"$HOST_MNT/hello"
 [ "$(docker exec sb-server cat /data/hello)" = hello ] || fail "file did not reach the server"
 [ "$(cat "$HOST_MNT/hello")" = hello ] || fail "read back"
+# shellcheck disable=SC2016 # expands in the inner shell on every retry
 wait_for 60 "healthy" sh -c '[ "$(docker inspect -f "{{.State.Health.Status}}" sb-addon)" = healthy ]'
 
 step "Traffic to the server is encrypted"
