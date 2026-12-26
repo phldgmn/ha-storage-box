@@ -2,10 +2,11 @@ FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c
 
 # "~" pins the upstream version and still accepts Alpine's security revisions.
 RUN apk add --no-cache \
-      cifs-utils=~7.9 \
       jq=~1.8 \
+      openssh-client-default=~10.6 \
       samba-common-tools=~4.23 \
       samba-server=~4.23 \
+      sshfs=~3.7 \
     && adduser -D -H -s /sbin/nologin -u 1000 homeassistant \
     # Mode 000: the unprivileged SMB user cannot enter or write it while nothing is mounted.
     && mkdir -p /mnt/box \

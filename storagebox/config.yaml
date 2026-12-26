@@ -1,7 +1,7 @@
 name: Hetzner Storage Box
-version: "0.1.0"
+version: "0.2.0"
 slug: storagebox
-description: Encrypted (SMB 3.1.1) Storage Box as local network storage, without local copies
+description: Storage Box over encrypted SFTP as local network storage, without local copies
 url: https://github.com/phldgmn/ha-storage-box
 image: ghcr.io/phldgmn/ha-storage-box
 stage: experimental
@@ -15,7 +15,8 @@ tmpfs: true
 timeout: 30
 privileged:
   - SYS_ADMIN
-  - DAC_READ_SEARCH
+devices:
+  - /dev/fuse
 options:
   username: null
   password: null
@@ -25,4 +26,4 @@ schema:
   password: password
   smb_password: password(8,)
   server: match(^[A-Za-z0-9][A-Za-z0-9.-]*$)?
-  share: match(^[A-Za-z0-9][A-Za-z0-9._-]*$)?
+  host_key: match(^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/]+={0,3}$)?

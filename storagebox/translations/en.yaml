@@ -13,6 +13,8 @@ configuration:
   server:
     name: Server (optional)
     description: Defaults to <user name>.your-storagebox.de.
-  share:
-    name: Share (optional)
-    description: Defaults to the user name for a sub-account, otherwise "backup".
+  host_key:
+    name: Server host key (optional)
+    description: >-
+      Leave empty for Hetzner. Only needed for another server or if Hetzner changes its
+      key; form "ssh-rsa AAAA...".

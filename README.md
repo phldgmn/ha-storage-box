@@ -3,18 +3,18 @@
 An add-on (app) that makes a Hetzner Storage Box appear as **Media** network storage in
 Home Assistant OS: encrypted over the internet, with no local copy and no disk cache.
 
-> **Experimental.** Tested only in a Linux VM and CI against a disposable Samba server,
-> not yet on Home Assistant OS or a real Storage Box.
+> **Experimental.** Tested in a Linux VM and CI against a disposable SFTP server, and the
+> SSHFS mount against a real Storage Box. Not yet verified on Home Assistant OS.
 
 ```mermaid
 flowchart LR
   A[Supervisor mount] -->|SMB on 127.0.0.2| B[Samba in the add-on]
-  B --> C[CIFS mount with seal]
-  C -->|SMB 3.1.1 encrypted| D[Storage Box]
+  B --> C[SSHFS mount]
+  C -->|SFTP over SSH, port 22| D[Storage Box]
 ```
 
-The add-on exists because the Supervisor's network storage cannot set the `seal` option
-that Hetzner needs for encryption.
+It connects with SFTP because some providers (Telia, for one) block port 445, which SMB
+needs, and the Supervisor's network storage cannot do SFTP.
 
 ## Install
 
@@ -33,22 +33,25 @@ that Hetzner needs for encryption.
 
 Automatically (`tests/integration.sh`, against a Samba server that requires encryption):
 
-- the mount is `vers=3.1.1,seal`; a server without encryption is refused;
-- the marker written by the test is not visible on the wire, and SMB3 encrypted frames are;
-- wrong password, invalid options, full disk;
+- a server with an unexpected host key is refused;
+- the data written by the test is not visible on the wire;
+- wrong password, invalid options, full disk, a killed `sshfs` process;
 - smbd listens on 127.0.0.2 only; other addresses, guests and SMB1 are refused;
 - with the server or mount gone, writes fail and nothing is written locally;
 - reconnect, clean stop, restart;
 - no credentials in logs, process arguments or environment;
 - no AppArmor denials.
 
-Not tested: Home Assistant OS, ODROID-C4, a real Storage Box, the Supervisor mount dialog,
-host reboot, memory pressure on a small device, long-running stability.
+By hand against a real Storage Box (SSHFS and Samba, not the published image): writes at
+any position, truncate, append, rename, integrity after reconnecting, connection loss.
+
+Not tested: Home Assistant OS, ODROID-C4, the Supervisor mount dialog, host reboot, memory
+pressure on a small device, long-running stability.
 
 ## Development
 
 ```sh
-sudo tests/integration.sh   # disposable Linux host with Docker, AppArmor and cifs only
+sudo tests/integration.sh   # disposable Linux host with Docker, AppArmor, cifs and fuse only
 ```
 
 CI tests each content version once and keeps the tested images. To release, bump

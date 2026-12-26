@@ -8,10 +8,10 @@ Record pass/fail and the add-on log for every step.
 
 ## Setup
 
-1. Publish release `v0.1.0` (or copy `storagebox/` to `/addons/` and delete the `image:`
+1. Publish release `v0.2.0` (or copy `storagebox/` to `/addons/` and delete the `image:`
    line to build on the device).
 2. Install and configure as in [DOCS.md](../storagebox/DOCS.md). Enable Watchdog.
-   - Expected: log `Connected, encrypted (SMB 3.1.1 seal)`, state healthy, no AppArmor
+   - Expected: log `Connected over SSH (encrypted)`, state healthy, no AppArmor
      errors in **Settings → System → Logs → Host**.
 3. Add the network storage with the values from DOCS.md.
    - Expected: created without error, appears under Media.
@@ -25,8 +25,8 @@ Record pass/fail and the add-on log for every step.
 
 ## Security
 
-8. Host shell: `grep storagebox /proc/mounts; grep ' cifs ' /proc/mounts`.
-   - Expected: the mount of `your-storagebox.de` has `vers=3.1.1` and `seal`.
+8. Host shell: `grep storagebox /proc/mounts; ss -tnp | grep ':22 '`.
+   - Expected: the connection to the Storage Box is `ssh` to port 22.
 9. Host shell: `ss -lntp | grep 445`. Expected: `smbd` only on `127.0.0.2:445`.
 10. From another computer on the LAN: `nc -vz <ha-ip> 445`. Expected: refused
     (unless the official Samba share add-on runs; then `smbclient -L <ha-ip> -N` must
@@ -55,8 +55,8 @@ Record pass/fail and the add-on log for every step.
 18. **Shutdown during outage:** WAN off, then reboot. Expected: reboot completes within
     about 2 minutes.
 19. **Wrong password:** change `password`, restart. Expected: `Login refused`.
-20. **Blocked port:** block outgoing TCP 445 on the router. Expected: `Cannot reach ... on
-    port 445`.
+20. **Blocked port:** block outgoing TCP 22 to the Storage Box on the router, restart the
+    add-on. Expected: `Cannot connect to ... on port 22`.
 21. **Box full** (only on a small disposable quota; optional). Expected: copy fails with
     "No space left", log warns.
 22. **Memory pressure:** copy 10 GB while the rest of your setup runs normally. Watch for

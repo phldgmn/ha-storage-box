@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end test. Run as root on a disposable Linux host with Docker, AppArmor and the
-# cifs module, mount.cifs, jq and ss (CI runner or VM, never a Home Assistant system):
+# cifs and fuse modules, mount.cifs, jq and ss (CI runner or VM, never a Home Assistant system):
 #   sudo tests/integration.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -41,35 +41,38 @@ wait_for() { # seconds, description, command...
 }
 addon_log() { docker logs sb-addon 2>&1; }
 log_has() { addon_log | grep "$1" >/dev/null; }
-box_mounted() { docker exec sb-addon grep -q ' /mnt/box cifs ' /proc/mounts; }
+box_mounted() { docker exec sb-addon grep -q ' /mnt/box fuse.sshfs ' /proc/mounts; }
 
 host_mount() { # exactly the options Supervisor's CIFSMount builds
   mount -t cifs //127.0.0.2/storagebox "$HOST_MNT" \
     -o "noserverino,soft,echo_interval=10,retrans=0,credentials=$WORK/hostcred"
 }
 
-start_server() { # ENCRYPT value
+start_server() {
   docker rm -f sb-server >/dev/null 2>&1 || true
   PASS=$REMOTE_PASS docker run -d --name sb-server --network "$NET" --ip 172.31.250.2 \
-    -e PASS -e ENCRYPT="$1" --tmpfs /data:size=40m sb-server-img >/dev/null
-  wait_for 30 "test server" docker exec sb-server smbcontrol smbd ping
+    -e PASS --tmpfs /data:size=40m sb-server-img >/dev/null
+  wait_for 30 "test server" bash -c "</dev/tcp/172.31.250.2/22"
+  HOST_KEY=$(docker exec sb-server cut -d' ' -f1,2 /etc/ssh/ssh_host_rsa_key.pub)
 }
 
 write_options() { # remote password, [jq filter]
-  REMOTE=$1 jq -n '{username: "u1-sub1", password: env.REMOTE, smb_password: env.LOCAL_PASS,
-    server: "172.31.250.2"} | '"${2:-.}" >"$WORK/data/options.json"
+  REMOTE=$1 HOST_KEY=$HOST_KEY jq -n '{username: "u1-sub1", password: env.REMOTE, smb_password: env.LOCAL_PASS,
+    server: "172.31.250.2", host_key: env.HOST_KEY} | '"${2:-.}" >"$WORK/data/options.json"
 }
 
 start_addon() {
   docker rm -f sb-addon >/dev/null 2>&1 || true
   docker run -d --name sb-addon --init --network host \
-    --cap-add SYS_ADMIN --cap-add DAC_READ_SEARCH \
+    --cap-add SYS_ADMIN --device /dev/fuse \
     --security-opt apparmor=storagebox --tmpfs /tmp \
     -v "$WORK/data:/data:ro" sb-addon-img >/dev/null
 }
 
 step "Setup"
 modprobe cifs
+modprobe fuse
+HOST_KEY=
 # Only denials logged after this marker count.
 MARKER="sbtest-$$-$(date +%s)"
 echo "$MARKER" >/dev/kmsg
@@ -83,7 +86,7 @@ mkdir -p "$WORK/data" "$HOST_MNT"
 printf 'username=homeassistant\npassword=%s\n' "$LOCAL_PASS" >"$WORK/hostcred"
 
 step "Invalid options are rejected"
-for filter in '.password = "a\nusername=evil"' '.server = "h,sec=none"' '.share = "a/../b"' \
+for filter in '.password = "a\nusername=evil"' '.server = "-oProxyCommand=x"' '.host_key = "ssh-rsa AAAA\nevil"' \
   '.username = "u1\nx"' '.smb_password = "short"'; do
   write_options "$REMOTE_PASS" "$filter"
   start_addon
@@ -91,17 +94,16 @@ for filter in '.password = "a\nusername=evil"' '.server = "h,sec=none"' '.share 
   log_has "Missing or invalid option" || fail "no message for $filter"
 done
 
-step "Server without encryption is refused"
-start_server off
-write_options "$REMOTE_PASS"
+step "Unexpected host key is refused"
+start_server
+# A valid key that is not the server's: Hetzner's built-in default.
+write_options "$REMOTE_PASS" 'del(.host_key)'
 start_addon
-wait_for 60 "refusal" log_has "Refusing to connect without encryption"
-sleep 3
-box_mounted && fail "mounted without encryption"
+wait_for 60 "refusal" log_has "host key is not the expected one"
+box_mounted && fail "mounted despite wrong host key"
 host_mount 2>/dev/null && fail "share accessible without a mount"
 
 step "Wrong password"
-start_server required
 write_options "wrong-password"
 start_addon
 wait_for 60 "login error" log_has "Login refused"
@@ -111,7 +113,6 @@ step "Healthy path"
 write_options "$REMOTE_PASS"
 start_addon
 wait_for 60 "mount" box_mounted
-docker exec sb-addon grep ' /mnt/box cifs ' /proc/mounts | grep 'vers=3\.1\.1,.*,seal,' >/dev/null || fail "not sealed"
 host_mount || fail "host mount failed"
 echo hello >"$HOST_MNT/hello"
 [ "$(docker exec sb-server cat /data/hello)" = hello ] || fail "file did not reach the server"
@@ -128,9 +129,9 @@ docker run -d --name sb-dump --network host --cap-add NET_ADMIN --cap-add NET_RA
 wait_for 60 "network capture" docker exec sb-dump pgrep -f "wire.pcap"
 wait_for 60 "loopback capture" docker exec sb-dump pgrep -f "lo.pcap"
 sleep 3
-echo "$marker" >"$HOST_MNT/marker"
+for _ in $(seq 2000); do echo "$marker"; done >"$HOST_MNT/marker"
 sync
-[ "$(docker exec sb-server cat /data/marker)" = "$marker" ] || fail "marker not written"
+[ "$(docker exec sb-server grep -cx "$marker" /data/marker)" = 2000 ] || fail "marker not written"
 sleep 3
 docker stop -t 3 sb-dump >/dev/null
 docker cp sb-dump:/wire.pcap "$WORK/wire.pcap"
@@ -138,7 +139,8 @@ docker cp sb-dump:/lo.pcap "$WORK/lo.pcap"
 # Positive control: the local, unencrypted leg shows the marker, so the capture works.
 grep -aq "$marker" "$WORK/lo.pcap" || fail "capture does not see the marker at all"
 grep -aq "$marker" "$WORK/wire.pcap" && fail "plaintext on the wire"
-LC_ALL=C grep -aqP '\xfdSMB' "$WORK/wire.pcap" || fail "no SMB3 encrypted frames on the wire"
+# The file must have crossed the captured link, or the check above proves nothing.
+[ "$(stat -c %s "$WORK/wire.pcap")" -gt 40000 ] || fail "capture missed the transfer"
 
 step "Share is loopback only and needs a password"
 listen=$(ss -Hlntp | grep '"smbd"' | awk '{print $4}')
@@ -175,6 +177,17 @@ host_mount || fail "host mount after reconnect"
 echo again >"$HOST_MNT/again"
 [ "$(docker exec sb-server cat /data/again)" = again ] || fail "write after reconnect"
 
+step "A dead sshfs process is replaced"
+umount "$HOST_MNT"
+old=$(docker exec sb-addon pgrep -x sshfs)
+docker exec sb-addon kill -9 "$old"
+# shellcheck disable=SC2016 # expands in the inner shell on every retry
+wait_for 90 "new sshfs" sh -c 'new=$(docker exec sb-addon pgrep -x sshfs) && [ "$new" != '"$old"' ]'
+wait_for 30 "mount" box_mounted
+sleep 2
+host_mount || fail "host mount after sshfs crash"
+[ "$(cat "$HOST_MNT/again")" = again ] || fail "read after sshfs crash"
+
 step "No credentials in logs, process list or environment"
 # Patterns come from a file so that grep's own command line does not contain them.
 printf '%s\n' "$REMOTE_PASS" "$LOCAL_PASS" 'r3mote,pa' 'l0cal,pa' >"$WORK/secrets"
@@ -184,7 +197,7 @@ leaks=$({
   ps -eo args
 } | grep -cF -f "$WORK/secrets" || true)
 [ "$leaks" = 0 ] || fail "credentials leaked"
-[ "$(docker exec sb-addon stat -c '%a %u' /tmp/sb/credentials)" = "600 0" ] || fail "credentials file mode"
+[ "$(docker exec sb-addon stat -c '%a %u' /tmp/sb/password)" = "600 0" ] || fail "password file mode"
 
 step "Clean stop and restart"
 umount "$HOST_MNT"
