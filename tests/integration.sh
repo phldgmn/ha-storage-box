@@ -74,7 +74,9 @@ modprobe cifs
 MARKER="sbtest-$$-$(date +%s)"
 echo "$MARKER" >/dev/kmsg
 apparmor_parser -r storagebox/apparmor.txt
-docker build -q -t "${ADDON_IMAGE:=sb-addon-img}" storagebox >/dev/null
+# CI publishes exactly this image, so it carries the real version label.
+version=$(sed -n 's/^version: "\(.*\)"$/\1/p' storagebox/config.yaml)
+docker build -q -t sb-addon-img --build-arg BUILD_VERSION="$version" storagebox >/dev/null
 docker build -q -t sb-server-img -f tests/server.Dockerfile tests >/dev/null
 docker network create --subnet 172.31.250.0/24 "$NET" >/dev/null
 mkdir -p "$WORK/data" "$HOST_MNT"

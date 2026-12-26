@@ -51,4 +51,8 @@ host reboot, memory pressure on a small device, long-running stability.
 sudo tests/integration.sh   # disposable Linux host with Docker, AppArmor and cifs only
 ```
 
+CI tests each content version once and keeps the tested images. To release, bump
+`version` in `storagebox/config.yaml`, wait for CI, then push the `vX.Y.Z` tag; the
+release only tags those images.
+
 Licence: [MIT](LICENSE)
